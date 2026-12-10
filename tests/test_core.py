@@ -7,6 +7,13 @@ class Slugify(unittest.TestCase):
     def test_basic(self):
         self.assertEqual(slugify("Hello World"), "hello-world")
 
+    def test_collapses_separator_runs(self):
+        self.assertEqual(slugify("hello   world"), "hello-world")
+        self.assertEqual(slugify("Hello, World!"), "hello-world")
+
+    def test_trims_leading_and_trailing_separators(self):
+        self.assertEqual(slugify("  --Hello, World!!  "), "hello-world")
+
 
 class Truncate(unittest.TestCase):
     def test_short_text_unchanged(self):
