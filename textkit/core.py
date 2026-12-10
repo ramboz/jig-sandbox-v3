@@ -12,7 +12,9 @@ def truncate(text, limit, suffix="..."):
     """Shorten text to at most `limit` characters, ending with `suffix` when cut."""
     if len(text) <= limit:
         return text
-    return text[:limit] + suffix
+    if limit <= len(suffix):
+        return suffix[:max(limit, 0)]
+    return text[:limit - len(suffix)] + suffix
 
 
 def word_count(text):
