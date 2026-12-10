@@ -1,0 +1,7 @@
+# Copy into .github/CODEOWNERS and enable "Require review from Code Owners" plus a
+# required `jig-check` status check on the protected branch. These are the files a PR
+# could edit to weaken its own gate; changes need an owner's approval.
+/.github/workflows/               @ramboz
+/.github/CODEOWNERS               @ramboz
+/v3/plugin/                       @ramboz
+/docs/conventions.md              @ramboz

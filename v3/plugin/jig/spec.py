@@ -1,0 +1,102 @@
+"""Spec files: frontmatter, slice ids, done-flips, and `jig lint`."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from .gitx import git
+
+SLICE_PATH = re.compile(r"^docs/specs/(\d+)-[^/]+/slice-(\d+)-[^/]*\.md$")
+SLICE_FILE = re.compile(r"(?:^|/)\d+-[^/]+/slice-\d+-[^/]*\.md$")  # the SLICE_PATH shape, matched anywhere in a path
+STATUSES = {"draft", "ready", "done"}
+NUMBER = re.compile(r"^(?:adr-)?(\d+)-")
+NUMBERED = re.compile(r"^\s*\d+[.)]\s+\S", re.M)
+
+
+def slice_id(path: str) -> str | None:
+    m = SLICE_PATH.match(path)
+    return f"{m.group(1)}-{m.group(2)}" if m else None
+
+
+def frontmatter(text: str) -> dict[str, str] | None:
+    """Parse the leading `---` block into key/value pairs; None when absent or unterminated."""
+    lines = text.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return None
+    for i, line in enumerate(lines[1:], 1):
+        if line.strip() == "---":
+            kv = (l.partition(":") for l in lines[1:i])
+            return {k.strip(): v.strip().lower() for k, _, v in kv if _}
+    return None
+
+
+def status_at(repo: str, ref: str, path: str) -> str | None:
+    text = git(repo, "show", f"{ref}:{path}")
+    fm = frontmatter(text) if text is not None else None
+    return fm.get("status") if fm else None
+
+
+def done_flips(repo: str, base: str) -> dict[str, str]:
+    """Slice id -> path for slices that are `done` at HEAD but were not at base."""
+    names = (git(repo, "diff", "--name-only", base, "HEAD") or "").splitlines()
+    return {slice_id(p): p for p in names
+            if slice_id(p) and status_at(repo, "HEAD", p) == "done" and status_at(repo, base, p) != "done"}
+
+
+def log_flips(repo: str, base: str) -> dict[str, str]:
+    """Slice id -> path for slices a non-merge commit in base..HEAD flips to done."""
+    out = git(repo, "log", "--no-merges", "--name-only", "--format=%x00%H", f"{base}..HEAD") or ""
+    flips = {}
+    for block in out.split("\x00")[1:]:
+        sha, *names = block.split("\n")
+        for p in (n for n in names if slice_id(n)):
+            if status_at(repo, sha, p) == "done" and status_at(repo, f"{sha}^", p) != "done":
+                flips[slice_id(p)] = p
+    return flips
+
+
+def lint_file(path: Path) -> list[tuple[str, str]]:
+    text = path.read_text()
+    fm = frontmatter(text)
+    if fm is None:
+        return [("LINT_FRONTMATTER", "missing or unterminated frontmatter")]
+    out = []
+    if fm.get("status") not in STATUSES:
+        out.append(("LINT_STATUS", f"status must be one of {sorted(STATUSES)}, got {fm.get('status')!r}"))
+    if path.name.startswith("slice-"):
+        m = re.search(r"^(?:#+|\*\*)[^\n]*acceptance criteria[^\n]*\n(.*?)(?=^#|\Z)", text, re.I | re.S | re.M)
+        if not m or not NUMBERED.search(m.group(1)):
+            out.append(("LINT_NO_ACS", "no numbered Acceptance Criteria"))
+    return out
+
+
+def dup_numbers(root: Path) -> list[str]:
+    """LINT_DUP_NUMBER findings for spec dirs (NNN-*) and top-level ADR files (adr-NNNN-*.md) under root."""
+    seen: dict[tuple[bool, int], list[str]] = {}
+    for c in sorted(root.iterdir()):
+        m = NUMBER.match(c.name)
+        if m and ((c.is_dir() and c.name[0].isdigit()) or (c.is_file() and c.name.startswith("adr-") and c.suffix == ".md")):
+            seen.setdefault((c.is_dir(), int(m.group(1))), []).append(str(c))
+    return [f"{v[0]}: LINT_DUP_NUMBER: number used twice: {', '.join(v)}" for v in seen.values() if len(v) > 1]
+
+
+def lint(paths: list[str]) -> list[str]:
+    """Return 'path: CODE: detail' findings for spec files under paths."""
+    files: list[Path] = []
+    dirs: set[Path] = set()
+    early: list[str] = []
+    for p in map(Path, paths):
+        if p.is_file():
+            files.append(p)
+        elif not p.exists():
+            early.append(f"{p}: LINT_MISSING: path does not exist")
+        elif p.is_dir():
+            found = sorted(p.rglob("*.md"))
+            files += [f for f in found if f.name == "spec.md" or SLICE_FILE.search(f.absolute().as_posix())]
+            dirs |= {f.parent for f in found if f.name == "spec.md"}
+            early += dup_numbers(p)
+    findings = early + [f"{f}: {c}: {d}" for f in files for c, d in lint_file(f)]
+    for d in sorted(dirs):
+        if not any(SLICE_FILE.search(s.absolute().as_posix()) for s in d.glob("slice-*.md")):
+            findings.append(f"{d}: LINT_NO_SLICES: spec has no slice files")
+    return findings
