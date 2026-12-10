@@ -1,6 +1,13 @@
 import re
 
 
+def camel_to_snake(name):
+    """Convert camelCase or PascalCase to snake_case; acronym runs stay one word."""
+    name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
+    name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
+    return name.lower()
+
+
 def slugify(text):
     """Lowercase, replace runs of non-alphanumerics with one hyphen, trim hyphens."""
     text = text.lower()
