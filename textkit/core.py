@@ -17,7 +17,7 @@ def truncate(text, limit, suffix="..."):
 
 def word_count(text):
     """Count whitespace-separated words."""
-    return len(text.split(" "))
+    return len(text.split())
 
 
 def wrap(text, width):
