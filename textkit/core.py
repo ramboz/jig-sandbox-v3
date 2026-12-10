@@ -28,7 +28,8 @@ def wrap(text, width):
         if len(candidate) <= width:
             line = candidate
         else:
-            lines.append(line)
+            if line:
+                lines.append(line)
             line = word
     if line:
         lines.append(line)
